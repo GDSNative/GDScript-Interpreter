@@ -56,6 +56,26 @@ void Interpreter::execute(const StmtPtr& stmt) {
 
     if (auto* s = std::get_if<ExpressionStmt>(&d)) {
         eval(s->expr);
+    } else if (auto* s = std::get_if<IndexAssignStmt>(&d)) {
+        Value object = eval(s->object);
+        Value idx = eval(s->index);
+        Value val = eval(s->value);
+        if (object.isArray()) {
+            auto& arr = *std::get<ArrayPtr>(object.data);
+            long long i = idx.asInt();
+            if (i < 0) i += static_cast<long long>(arr.size());
+            if (i < 0 || static_cast<std::size_t>(i) >= arr.size())
+                throw RuntimeError("array index out of range");
+            arr[static_cast<std::size_t>(i)] = val;
+        } else if (object.isDictionary()) {
+            auto dict = std::get<DictionaryPtr>(object.data);
+            for (auto& [k, v] : *dict) {
+                if (valuesEqual(k, idx)) { v = val; return; }
+            }
+            dict->emplace_back(idx, val);
+        } else {
+            throw RuntimeError("cannot assign to index of " + object.typeName());
+        }
     } else if (auto* s = std::get_if<VarDeclStmt>(&d)) {
         Value val = s->initializer ? eval(s->initializer) : Value(nullptr);
         current_->define(s->name.lexeme, std::move(val));
@@ -236,6 +256,17 @@ Value Interpreter::eval(const ExprPtr& expr) {
     if (auto* e = std::get_if<GroupingExpr>(&d)) return eval(e->expr);
 
     if (auto* e = std::get_if<CallExpr>(&d)) {
+        // Check for array methods: arr.method(args)
+        if (auto* idx = std::get_if<IndexExpr>(&e->callee->data)) {
+            Value object = eval(idx->object);
+            Value methodName = eval(idx->index);
+            if (object.isArray() && methodName.isString()) {
+                return callArrayMethod(object, std::get<std::string>(methodName.data), e->arguments);
+            }
+            if (object.isDictionary() && methodName.isString()) {
+                // dict methods could go here
+            }
+        }
         Value callee = eval(e->callee);
         std::vector<Value> args;
         args.reserve(e->arguments.size());
@@ -359,6 +390,65 @@ Value Interpreter::callFunction(const GdFunction& func,
 
 Value Interpreter::callBuiltin(BuiltinPtr fn, const std::vector<Value>& args) {
     return (*fn)(args);
+}
+
+Value Interpreter::callArrayMethod(Value& array, const std::string& method,
+                                   const std::vector<ExprPtr>& args) {
+    auto& arr = *std::get<ArrayPtr>(array.data);
+
+    if (method == "append") {
+        if (args.size() != 1) throw RuntimeError("append() expects 1 argument");
+        arr.push_back(eval(args[0]));
+        return Value(nullptr);
+    }
+    if (method == "pop") {
+        if (arr.empty()) throw RuntimeError("pop() called on empty array");
+        long long idx = static_cast<long long>(arr.size()) - 1;
+        if (args.size() == 1) idx = eval(args[0]).asInt();
+        if (idx < 0) idx += static_cast<long long>(arr.size());
+        if (idx < 0 || static_cast<std::size_t>(idx) >= arr.size())
+            throw RuntimeError("pop() index out of range");
+        Value result = arr[static_cast<std::size_t>(idx)];
+        arr.erase(arr.begin() + static_cast<std::size_t>(idx));
+        return result;
+    }
+    if (method == "insert") {
+        if (args.size() != 2) throw RuntimeError("insert() expects 2 arguments");
+        long long idx = eval(args[0]).asInt();
+        Value val = eval(args[1]);
+        if (idx < 0) idx += static_cast<long long>(arr.size()) + 1;
+        if (idx < 0 || static_cast<std::size_t>(idx) > arr.size())
+            throw RuntimeError("insert() index out of range");
+        arr.insert(arr.begin() + static_cast<std::size_t>(idx), val);
+        return Value(nullptr);
+    }
+    if (method == "remove") {
+        if (args.size() != 1) throw RuntimeError("remove() expects 1 argument");
+        long long idx = eval(args[0]).asInt();
+        if (idx < 0) idx += static_cast<long long>(arr.size());
+        if (idx < 0 || static_cast<std::size_t>(idx) >= arr.size())
+            throw RuntimeError("remove() index out of range");
+        arr.erase(arr.begin() + static_cast<std::size_t>(idx));
+        return Value(nullptr);
+    }
+    if (method == "has") {
+        if (args.size() != 1) throw RuntimeError("has() expects 1 argument");
+        Value val = eval(args[0]);
+        for (const auto& el : arr)
+            if (valuesEqual(el, val)) return Value(true);
+        return Value(false);
+    }
+    if (method == "find") {
+        if (args.size() != 1) throw RuntimeError("find() expects 1 argument");
+        Value val = eval(args[0]);
+        for (std::size_t i = 0; i < arr.size(); ++i)
+            if (valuesEqual(arr[i], val)) return Value(static_cast<long long>(i));
+        return Value(static_cast<long long>(-1));
+    }
+    if (method == "size") {
+        return Value(static_cast<long long>(arr.size()));
+    }
+    throw RuntimeError("unknown array method '" + method + "'");
 }
 
 // ============================================================================

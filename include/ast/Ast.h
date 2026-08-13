@@ -81,13 +81,20 @@ struct AssignExpr {
     ExprPtr value;
 };
 
+// arr[i] = val  or  dict[key] = val
+struct IndexAssignExpr {
+    ExprPtr object;
+    ExprPtr index;
+    ExprPtr value;
+};
+
 // ---- expression wrapper with source location -----------------------------
 
 struct Expr {
     using Data = std::variant<
         LiteralExpr, IdentifierExpr, UnaryExpr, BinaryExpr, LogicalExpr,
         GroupingExpr, CallExpr, IndexExpr, ArrayExpr, DictExpr, TernaryExpr,
-        AssignExpr>;
+        AssignExpr, IndexAssignExpr>;
     Data data;
     SourceLocation location;
 
@@ -166,13 +173,20 @@ struct MatchStmt {
     std::vector<MatchCase> cases;
 };
 
+// Statement wrapper for index assignment (arr[i] = val)
+struct IndexAssignStmt {
+    ExprPtr object;
+    ExprPtr index;
+    ExprPtr value;
+};
+
 // ---- statement wrapper with source location ------------------------------
 
 struct Stmt {
     using Data = std::variant<
         ExpressionStmt, VarDeclStmt, BlockStmt, IfStmt, WhileStmt, ForStmt,
         FuncDeclStmt, ReturnStmt, BreakStmt, ContinueStmt, PassStmt,
-        AssertStmt, MatchStmt>;
+        AssertStmt, MatchStmt, IndexAssignStmt>;
     Data data;
     SourceLocation location;
 

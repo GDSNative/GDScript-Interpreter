@@ -33,6 +33,7 @@ private:
                       std::shared_ptr<Environment> env);
     Value callFunction(const GdFunction& func, const std::vector<Value>& args);
     Value callBuiltin(BuiltinPtr fn, const std::vector<Value>& args);
+    Value callArrayMethod(Value& array, const std::string& method, const std::vector<ExprPtr>& args);
     static const std::vector<StmtPtr>& blockStmts(const StmtPtr& s);
     static bool valuesEqual(const Value& a, const Value& b);
     static bool valueIn(const Value& needle, const Value& haystack);

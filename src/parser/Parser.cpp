@@ -39,9 +39,7 @@ StmtPtr Parser::statement() {
     if (check(TokenType::Match))    return matchStatement();
     if (check(TokenType::Break))    { Token t = advance(); return std::make_shared<Stmt>(BreakStmt{}, t.location); }
     if (check(TokenType::Continue)) { Token t = advance(); return std::make_shared<Stmt>(ContinueStmt{}, t.location); }
-    if (check(TokenType::Pass))     { Token t = advance(); return std::make_shared<Stmt>(PassStmt{}, t.location); }
-    if (check(TokenType::LBrace))   return block();
-    return expressionStatement();
+    if (check(TokenType::Pass))     { Token t = advance(); return std::make_shared<Stmt>(PassStmt{}, t.location); }    return expressionStatement();
 }
 
 // ---- var / const ----------------------------------------------------------
@@ -202,6 +200,17 @@ StmtPtr Parser::matchStatement() {
 
 StmtPtr Parser::expressionStatement() {
     ExprPtr expr = expression();
+    // Handle arr[i] = val  or  arr[i] += val
+    if (auto* idx = std::get_if<IndexExpr>(&expr->data)) {
+        if (check(TokenType::Equal) || check(TokenType::PlusEqual) ||
+            check(TokenType::MinusEqual) || check(TokenType::StarEqual) ||
+            check(TokenType::SlashEqual) || check(TokenType::PercentEqual)) {
+            Token op = advance();
+            ExprPtr val = expression();
+            return std::make_shared<Stmt>(
+                IndexAssignStmt{idx->object, idx->index, val}, expr->location);
+        }
+    }
     return std::make_shared<Stmt>(ExpressionStmt{expr}, expr->location);
 }
 
@@ -420,6 +429,12 @@ ExprPtr Parser::primary() {
             return std::make_shared<Expr>(AssignExpr{nameTok.lexeme, op, val}, nameTok.location);
         }
     }
+    // Keywords used as function names: bool(), int(), float(), etc.
+    if (isKeyword(peek().type) && current_ + 1 < tokens_.size() &&
+        tokens_[current_ + 1].type == TokenType::LParen) {
+        Token tok = advance();
+        return std::make_shared<Expr>(IdentifierExpr{tok.lexeme}, tok.location);
+    }
     if (check(TokenType::Identifier)) {
         Token tok = advance();
         return std::make_shared<Expr>(IdentifierExpr{tok.lexeme}, tok.location);
@@ -431,22 +446,32 @@ ExprPtr Parser::primary() {
     }
     if (match(TokenType::LBracket)) {
         std::vector<ExprPtr> elems;
+        while (match(TokenType::Newline)) {} // skip newlines inside array
         if (!check(TokenType::RBracket)) {
-            do { elems.push_back(expression()); } while (match(TokenType::Comma));
+            do {
+                while (match(TokenType::Newline)) {} // skip newlines before element
+                elems.push_back(expression());
+                while (match(TokenType::Newline)) {} // skip newlines after element
+            } while (match(TokenType::Comma));
         }
+        while (match(TokenType::Newline)) {} // skip newlines before closing bracket
         consume(TokenType::RBracket, "expected ']'");
         return std::make_shared<Expr>(ArrayExpr{std::move(elems)}, peek().location);
     }
     if (match(TokenType::LBrace)) {
         std::vector<std::pair<ExprPtr, ExprPtr>> entries;
+        while (match(TokenType::Newline)) {} // skip newlines inside dict
         if (!check(TokenType::RBrace)) {
             do {
+                while (match(TokenType::Newline)) {} // skip newlines before key
                 ExprPtr key = expression();
                 consume(TokenType::Colon, "expected ':' in dictionary");
                 ExprPtr val = expression();
                 entries.emplace_back(std::move(key), std::move(val));
+                while (match(TokenType::Newline)) {} // skip newlines after value
             } while (match(TokenType::Comma));
         }
+        while (match(TokenType::Newline)) {} // skip newlines before closing brace
         consume(TokenType::RBrace, "expected '}'");
         return std::make_shared<Expr>(DictExpr{std::move(entries)}, peek().location);
     }    error("unexpected token '" + peek().lexeme + "'");
