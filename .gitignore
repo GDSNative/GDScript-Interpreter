@@ -1,0 +1,12 @@
+# Build artifacts
+*.obj
+*.exe
+*.o
+*.out
+build/
+cmake-build-*/
+
+# IDE
+.vs/
+.vscode/
+.idea/
